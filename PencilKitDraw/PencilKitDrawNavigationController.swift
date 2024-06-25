@@ -1,5 +1,5 @@
 /*
-See LICENSE folder for this sample’s licensing information.
+See the LICENSE.txt file for this sample’s licensing information.
 
 Abstract:
 `PencilKitDrawNavigationController` turns off the navigation bar background as it will affect latency.
