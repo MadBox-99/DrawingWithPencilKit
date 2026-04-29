@@ -9,7 +9,7 @@ import UIKit
 
 class ThumbnailCollectionViewCell: UICollectionViewCell {
 
-    @IBOutlet weak var imageView: UIImageView!
+    @IBOutlet weak var imageView: *!
 
     /// True while the controller is in multi-select mode. The selection checkmark
     /// shows in selection mode; the action (⋯) button shows the rest of the time.

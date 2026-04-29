@@ -355,11 +355,64 @@ class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPicke
 
     // MARK: Pinch to close
 
-    /// Pinch fingers together to pop back to the thumbnail grid.
+    /// Pinch fingers together to pop back to the thumbnail grid. Live scaling during
+    /// the gesture, commit on release if the scale crossed the threshold, otherwise
+    /// spring back to full size.
     @objc private func handlePinchToClose(_ gesture: UIPinchGestureRecognizer) {
-        guard gesture.state == .ended else { return }
-        guard gesture.scale < 0.7 else { return }
-        navigationController?.popViewController(animated: true)
+        switch gesture.state {
+        case .began:
+            // Don't engage on a zoom-in (which would be the canvas's own gesture).
+            if gesture.scale > 1.0 {
+                gesture.state = .cancelled
+            }
+
+        case .changed:
+            // Only react to pinch-IN (scale < 1). Map [0.3, 1.0] → visible scale, with
+            // a slight cross-fade as the view shrinks so it feels lighter.
+            let raw = min(1.0, max(0.3, gesture.scale))
+            view.transform = CGAffineTransform(scaleX: raw, y: raw)
+            view.alpha = 0.4 + (raw - 0.3) * (0.6 / 0.7)
+
+        case .ended:
+            if gesture.scale < 0.75 {
+                // Commit: continue shrinking, then pop without animation since the
+                // user has already seen the close-down.
+                UIView.animate(
+                    withDuration: 0.22,
+                    delay: 0,
+                    options: [.curveEaseOut],
+                    animations: {
+                        self.view.transform = CGAffineTransform(scaleX: 0.25, y: 0.25)
+                        self.view.alpha = 0
+                    },
+                    completion: { _ in
+                        self.view.transform = .identity
+                        self.view.alpha = 1
+                        self.navigationController?.popViewController(animated: false)
+                    }
+                )
+            } else {
+                // Snap back to full size with a little spring.
+                UIView.animate(
+                    withDuration: 0.4,
+                    delay: 0,
+                    usingSpringWithDamping: 0.7,
+                    initialSpringVelocity: 0.6,
+                    options: [.curveEaseOut],
+                    animations: {
+                        self.view.transform = .identity
+                        self.view.alpha = 1
+                    }
+                )
+            }
+
+        case .cancelled, .failed:
+            view.transform = .identity
+            view.alpha = 1
+
+        default:
+            break
+        }
     }
 
     /// Allow our pinch to coexist with the canvas's built-in scroll/zoom recognizers.

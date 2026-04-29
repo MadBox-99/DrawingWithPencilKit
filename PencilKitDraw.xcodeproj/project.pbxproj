@@ -17,6 +17,7 @@
 		DAB023B22278AC4E005102E6 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = DAB023B02278AC4E005102E6 /* LaunchScreen.storyboard */; };
 		DAB860E9227CE6DA009C9B1D /* SignatureViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB860E8227CE6DA009C9B1D /* SignatureViewController.swift */; };
 		DAC481D5227A1AA10076D01F /* ThumbnailCollectionViewCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAC481D4227A1AA10076D01F /* ThumbnailCollectionViewCell.swift */; };
+		AABBCCDD0000000000000001 /* ZoomTransitionAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCCDD0000000000000002 /* ZoomTransitionAnimator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -35,6 +36,7 @@
 		DAC481D4227A1AA10076D01F /* ThumbnailCollectionViewCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCollectionViewCell.swift; sourceTree = "<group>"; };
 		DADCBC1A2290DEB300236FA7 /* PencilKitDrawNavigationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PencilKitDrawNavigationController.swift; sourceTree = "<group>"; };
 		FCCEC7DD1662ACB7482D13A5 /* LICENSE.txt */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = LICENSE.txt; sourceTree = "<group>"; };
+		AABBCCDD0000000000000002 /* ZoomTransitionAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomTransitionAnimator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -77,6 +79,7 @@
 				DAC481D4227A1AA10076D01F /* ThumbnailCollectionViewCell.swift */,
 				DAB023A92278AC4C005102E6 /* DrawingViewController.swift */,
 				DAB860E8227CE6DA009C9B1D /* SignatureViewController.swift */,
+				AABBCCDD0000000000000002 /* ZoomTransitionAnimator.swift */,
 				DAB023AB2278AC4C005102E6 /* Main.storyboard */,
 				DAB023AE2278AC4E005102E6 /* Assets.xcassets */,
 				DAB023B02278AC4E005102E6 /* LaunchScreen.storyboard */,
@@ -180,6 +183,7 @@
 				DAC481D5227A1AA10076D01F /* ThumbnailCollectionViewCell.swift in Sources */,
 				DAB860E9227CE6DA009C9B1D /* SignatureViewController.swift in Sources */,
 				DA4FD8AE2278F074000FE6C3 /* DataModel.swift in Sources */,
+				AABBCCDD0000000000000001 /* ZoomTransitionAnimator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

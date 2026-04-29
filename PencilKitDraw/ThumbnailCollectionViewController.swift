@@ -9,7 +9,7 @@ import UIKit
 import PencilKit
 import MessageUI
 
-class ThumbnailCollectionViewController: UICollectionViewController, DataModelControllerObserver, MFMailComposeViewControllerDelegate, UIDocumentPickerDelegate {
+class ThumbnailCollectionViewController: UICollectionViewController, DataModelControllerObserver, MFMailComposeViewControllerDelegate, UIDocumentPickerDelegate, UINavigationControllerDelegate {
 
     /// Data model for the drawings displayed by this view controller.
     var dataModelController = DataModelController()
@@ -20,6 +20,10 @@ class ThumbnailCollectionViewController: UICollectionViewController, DataModelCo
 
     /// The ⋯ pull-down menu next to the "+" button, used to enter multi-select mode.
     private var moreBarButtonItem: UIBarButtonItem?
+
+    /// Window-coordinate frame of the thumbnail being opened. Captured at open time so
+    /// the zoom transition animator can grow the destination view from there.
+    private var pendingTransitionFrame: CGRect?
 
     // MARK: View Life Cycle
 
@@ -46,15 +50,86 @@ class ThumbnailCollectionViewController: UICollectionViewController, DataModelCo
         collectionView.addGestureRecognizer(pinch)
     }
 
-    /// Spread two fingers apart on a thumbnail to open it.
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Take ownership of the navigation controller's delegate so push/pop transitions
+        // between the grid and the drawing detail use the zoom animator.
+        navigationController?.delegate = self
+    }
+
+    /// Cell currently tracking a pinch gesture. Captured at `.began` so subsequent
+    /// `.changed` updates apply the live scale even if the fingers drift.
+    private var pinchedCell: UICollectionViewCell?
+
+    /// Spread two fingers apart on a thumbnail: live scaling, commit when the user
+    /// releases past the threshold, otherwise spring back.
     @objc private func handlePinchToOpen(_ gesture: UIPinchGestureRecognizer) {
         guard !isEditing else { return }
-        guard gesture.state == .ended else { return }
-        guard gesture.scale > 1.3 else { return }
 
-        let location = gesture.location(in: collectionView)
-        guard let indexPath = collectionView.indexPathForItem(at: location) else { return }
-        openDrawing(at: indexPath.item)
+        switch gesture.state {
+        case .began:
+            let location = gesture.location(in: collectionView)
+            guard let indexPath = collectionView.indexPathForItem(at: location),
+                  let cell = collectionView.cellForItem(at: indexPath) else {
+                gesture.state = .cancelled
+                return
+            }
+            pinchedCell = cell
+            // Lift the pinched cell above its neighbours so its scaled-up version
+            // isn't clipped by other thumbnails.
+            cell.superview?.bringSubviewToFront(cell)
+            cell.layer.zPosition = 100
+
+        case .changed:
+            guard let cell = pinchedCell else { return }
+            // Clamp so it can't shrink below its real size or balloon unboundedly.
+            let scale = max(1.0, min(2.6, gesture.scale))
+            cell.transform = CGAffineTransform(scaleX: scale, y: scale)
+
+        case .ended:
+            guard let cell = pinchedCell, let indexPath = collectionView.indexPath(for: cell) else {
+                pinchedCell = nil
+                return
+            }
+            pinchedCell = nil
+
+            if gesture.scale > 1.3 {
+                // Hand off to the zoom animator using the cell's current (transformed)
+                // window frame so the destination view continues growing from exactly
+                // where the user's fingers left it — no visible snap.
+                pendingTransitionFrame = cell.convert(cell.bounds, to: nil)
+                cell.transform = .identity
+                cell.layer.zPosition = 0
+                openDrawingWithoutCapturingFrame(at: indexPath.item)
+            } else {
+                // Not far enough — spring back.
+                UIView.animate(withDuration: 0.35, delay: 0,
+                               usingSpringWithDamping: 0.65, initialSpringVelocity: 0.5,
+                               options: [.curveEaseOut],
+                               animations: { cell.transform = .identity },
+                               completion: { _ in cell.layer.zPosition = 0 })
+            }
+
+        case .cancelled, .failed:
+            if let cell = pinchedCell {
+                cell.transform = .identity
+                cell.layer.zPosition = 0
+            }
+            pinchedCell = nil
+
+        default:
+            break
+        }
+    }
+
+    /// Push the drawing controller without overwriting `pendingTransitionFrame` —
+    /// used when the gesture handler has already set a custom (transformed) frame.
+    private func openDrawingWithoutCapturingFrame(at index: Int) {
+        guard let drawingViewController = storyboard?.instantiateViewController(withIdentifier: "DrawingViewController") as? DrawingViewController,
+              let navigationController = navigationController else { return }
+        drawingViewController.dataModelController = dataModelController
+        drawingViewController.drawingIndex = index
+        navigationController.pushViewController(drawingViewController, animated: true)
     }
 
     /// Inform the data model of the current thumbnail traits.
@@ -283,7 +358,35 @@ class ThumbnailCollectionViewController: UICollectionViewController, DataModelCo
             let navigationController = navigationController else { return }
         drawingViewController.dataModelController = dataModelController
         drawingViewController.drawingIndex = index
+
+        // Capture the cell's window-coordinate frame so the zoom animator grows from it.
+        if let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0)) {
+            pendingTransitionFrame = cell.convert(cell.bounds, to: nil)
+        } else {
+            pendingTransitionFrame = nil
+        }
+
         navigationController.pushViewController(drawingViewController, animated: true)
+    }
+
+    // MARK: UINavigationControllerDelegate
+
+    func navigationController(_ navigationController: UINavigationController,
+                              animationControllerFor operation: UINavigationController.Operation,
+                              from fromVC: UIViewController,
+                              to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        if operation == .push, fromVC === self {
+            let frame = pendingTransitionFrame
+            pendingTransitionFrame = nil
+            return ZoomTransitionAnimator(direction: .push, sourceFrameInWindow: frame)
+        }
+        if operation == .pop, toVC === self, let drawingVC = fromVC as? DrawingViewController {
+            // Look up the destination thumbnail so we can shrink back into it.
+            let indexPath = IndexPath(item: drawingVC.drawingIndex, section: 0)
+            let frame = collectionView.cellForItem(at: indexPath).map { $0.convert($0.bounds, to: nil) }
+            return ZoomTransitionAnimator(direction: .pop, sourceFrameInWindow: frame)
+        }
+        return nil
     }
 
     // MARK: Per-drawing Export
