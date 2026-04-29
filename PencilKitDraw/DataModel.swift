@@ -21,13 +21,13 @@ import os
 
 /// `DataModel` contains the drawings that make up the data model, including multiple image drawings and a signature drawing.
 struct DataModel: Codable {
-    
+
     /// Names of the drawing assets to be used to initialize the data model the first time.
     static let defaultDrawingNames: [String] = ["Notes"]
-    
+
     /// The width used for drawing canvases.
     static let canvasWidth: CGFloat = 768
-    
+
     /// The drawings that make up the current data model.
     var drawings: [PKDrawing] = []
     var signature = PKDrawing()
@@ -41,10 +41,10 @@ protocol DataModelControllerObserver {
 
 /// `DataModelController` coordinates changes to the data  model.
 class DataModelController {
-    
+
     /// The underlying data model.
     var dataModel = DataModel()
-    
+
     /// Thumbnail images representing the drawings in the data model.
     var thumbnails = [UIImage]()
     var thumbnailTraitCollection = UITraitCollection() {
@@ -55,17 +55,17 @@ class DataModelController {
             }
         }
     }
-    
+
     /// Dispatch queues for the background operations done by this controller.
     private let thumbnailQueue = DispatchQueue(label: "ThumbnailQueue", qos: .background)
     private let serializationQueue = DispatchQueue(label: "SerializationQueue", qos: .background)
-    
+
     /// Observers add themselves to this array to start being informed of data model changes.
     var observers = [DataModelControllerObserver]()
-    
+
     /// The size to use for thumbnail images.
     static let thumbnailSize = CGSize(width: 192, height: 256)
-    
+
     /// Computed property providing access to the drawings in the data model.
     var drawings: [PKDrawing] {
         get { dataModel.drawings }
@@ -76,26 +76,26 @@ class DataModelController {
         get { dataModel.signature }
         set { dataModel.signature = newValue }
     }
-    
+
     /// Initialize a new data model.
     init() {
         loadDataModel()
     }
-    
+
     /// Update a drawing at `index` and generate a new thumbnail.
     func updateDrawing(_ drawing: PKDrawing, at index: Int) {
         dataModel.drawings[index] = drawing
         generateThumbnail(index)
         saveDataModel()
     }
-    
+
     /// Helper method to cause regeneration of all thumbnails.
     private func generateAllThumbnails() {
         for index in drawings.indices {
             generateThumbnail(index)
         }
     }
-    
+
     /// Helper method to cause regeneration of a specific thumbnail, using the current user interface style
     /// of the thumbnail view controller.
     private func generateThumbnail(_ index: Int) {
@@ -104,7 +104,7 @@ class DataModelController {
         let thumbnailRect = CGRect(x: 0, y: 0, width: DataModel.canvasWidth, height: DataModel.canvasWidth / aspectRatio)
         let thumbnailScale = UIScreen.main.scale * DataModelController.thumbnailSize.width / DataModel.canvasWidth
         let traitCollection = thumbnailTraitCollection
-        
+
         thumbnailQueue.async {
             traitCollection.performAsCurrent {
                 let image = drawing.image(from: thumbnailRect, scale: thumbnailScale)
@@ -114,27 +114,27 @@ class DataModelController {
             }
         }
     }
-    
+
     /// Helper method to replace a thumbnail at a given index.
     private func updateThumbnail(_ image: UIImage, at index: Int) {
         thumbnails[index] = image
         didChange()
     }
-    
+
     /// Helper method to notify observer that the data model changed.
     private func didChange() {
         for observer in self.observers {
             observer.dataModelChanged()
         }
     }
-    
+
     /// The URL of the file in which the current data model is saved.
     private var saveURL: URL {
         let paths = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
         let documentsDirectory = paths.first!
         return documentsDirectory.appendingPathComponent("PencilKitDraw.data")
     }
-    
+
     /// Save the data model to persistent storage.
     func saveDataModel() {
         let savingDataModel = dataModel
@@ -149,14 +149,14 @@ class DataModelController {
             }
         }
     }
-    
+
     /// Load the data model from persistent storage
     private func loadDataModel() {
         let url = saveURL
         serializationQueue.async {
             // Load the data model, or the initial test data.
             let dataModel: DataModel
-            
+
             if FileManager.default.fileExists(atPath: url.path) {
                 do {
                     let decoder = PropertyListDecoder()
@@ -169,13 +169,13 @@ class DataModelController {
             } else {
                 dataModel = self.loadDefaultDrawings()
             }
-            
+
             DispatchQueue.main.async {
                 self.setLoadedDataModel(dataModel)
             }
         }
     }
-    
+
     /// Construct an initial data model when no data model already exists.
     private func loadDefaultDrawings() -> DataModel {
         var testDataModel = DataModel()
@@ -187,19 +187,31 @@ class DataModelController {
         }
         return testDataModel
     }
-    
+
     /// Helper method to set the current data model to a data model created on a background queue.
     private func setLoadedDataModel(_ dataModel: DataModel) {
         self.dataModel = dataModel
         thumbnails = Array(repeating: UIImage(), count: dataModel.drawings.count)
         generateAllThumbnails()
     }
-    
+
     /// Create a new drawing in the data model.
     func newDrawing() {
         let newDrawing = PKDrawing()
         dataModel.drawings.append(newDrawing)
         thumbnails.append(UIImage())
         updateDrawing(newDrawing, at: dataModel.drawings.count - 1)
+    }
+
+    /// Remove a drawing at `index` from the data model and persist the change.
+    /// The caller is responsible for updating the UI (the collection view animates the
+    /// removal itself, so we don't notify observers here to avoid a conflicting reload).
+    func deleteDrawing(at index: Int) {
+        guard dataModel.drawings.indices.contains(index) else { return }
+        dataModel.drawings.remove(at: index)
+        if thumbnails.indices.contains(index) {
+            thumbnails.remove(at: index)
+        }
+        saveDataModel()
     }
 }

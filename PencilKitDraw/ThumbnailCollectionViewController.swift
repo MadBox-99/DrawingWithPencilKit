@@ -80,16 +80,50 @@ class ThumbnailCollectionViewController: UICollectionViewController, DataModelCo
     
     /// Delegate method: Display the drawing for a cell that was tapped.
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        
+
         // Create the drawing.
         guard let drawingViewController = storyboard?.instantiateViewController(withIdentifier: "DrawingViewController") as? DrawingViewController,
             let navigationController = navigationController else {
                 return
         }
-        
+
         // Transition to the drawing view controller.
         drawingViewController.dataModelController = dataModelController
         drawingViewController.drawingIndex = indexPath.last!
         navigationController.pushViewController(drawingViewController, animated: true)
+    }
+
+    /// Delegate method: Build a long-press context menu offering a Delete action for the drawing.
+    override func collectionView(_ collectionView: UICollectionView,
+                                 contextMenuConfigurationForItemAt indexPath: IndexPath,
+                                 point: CGPoint) -> UIContextMenuConfiguration? {
+        let index = indexPath.item
+        return UIContextMenuConfiguration(identifier: indexPath as NSCopying, previewProvider: nil) { _ in
+            let delete = UIAction(title: "Delete",
+                                  image: UIImage(systemName: "trash"),
+                                  attributes: .destructive) { [weak self] _ in
+                self?.confirmDeleteDrawing(at: index)
+            }
+            return UIMenu(title: "", children: [delete])
+        }
+    }
+
+    /// Ask the user to confirm before removing a drawing.
+    private func confirmDeleteDrawing(at index: Int) {
+        guard dataModelController.drawings.indices.contains(index) else { return }
+
+        let alert = UIAlertController(
+            title: "Delete Drawing?",
+            message: "This drawing will be permanently removed.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { [weak self] _ in
+            guard let self = self else { return }
+            self.dataModelController.deleteDrawing(at: index)
+            self.collectionView.performBatchUpdates {
+                self.collectionView.deleteItems(at: [IndexPath(item: index, section: 0)])
+            }
+        })
+        present(alert, animated: true)
     }
 }

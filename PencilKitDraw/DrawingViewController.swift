@@ -31,15 +31,16 @@ Abstract:
 
 import UIKit
 import PencilKit
+import MessageUI
 
-class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver, UIScreenshotServiceDelegate {
-    
+class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver, UIScreenshotServiceDelegate, UIDocumentPickerDelegate, MFMailComposeViewControllerDelegate {
+
     @IBOutlet weak var canvasView: PKCanvasView!
     @IBOutlet var undoBarButtonitem: UIBarButtonItem!
     @IBOutlet var redoBarButtonItem: UIBarButtonItem!
-    
+
     var toolPicker: PKToolPicker!
-    var signDrawingItem: UIBarButtonItem!
+    var moreBarButtonItem: UIBarButtonItem!
     
     /// On iOS 14.0, this is no longer necessary as the finger vs pencil toggle is a global setting in the toolpicker
     var pencilFingerBarButtonItem: UIBarButtonItem!
@@ -81,9 +82,12 @@ class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPicke
         updateLayout(for: toolPicker)
         canvasView.becomeFirstResponder()
         
-        // Add a button to sign the drawing in the bottom right hand corner of the page
-        signDrawingItem = UIBarButtonItem(title: "Sign Drawing", style: .plain, target: self, action: #selector(signDrawing(sender:)))
-        navigationItem.rightBarButtonItems?.append(signDrawingItem)
+        // Add a single ellipsis button that exposes Sign / Export / Email / Share via a pull-down menu.
+        moreBarButtonItem = UIBarButtonItem(title: nil,
+                                            image: UIImage(systemName: "ellipsis.circle"),
+                                            primaryAction: nil,
+                                            menu: makeMoreMenu())
+        navigationItem.rightBarButtonItems?.append(moreBarButtonItem)
         
         // Before iOS 14, add a button to toggle finger drawing.
         if #available(iOS 14.0, *) { } else {
@@ -154,20 +158,194 @@ class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPicke
         canvasView.drawing = newDrawing
     }
     
-    /// Action method: Add a signature to the current drawing.
-    @IBAction func signDrawing(sender: UIBarButtonItem) {
-        
-        // Get the signature drawing at the canvas scale.
+    /// Place the saved signature in the bottom right corner of the current drawing.
+    private func applySignatureToDrawing() {
         var signature = dataModelController.signature
         let signatureBounds = signature.bounds
         let loc = CGPoint(x: canvasView.bounds.maxX, y: canvasView.bounds.maxY)
         let scaledLoc = CGPoint(x: loc.x / canvasView.zoomScale, y: loc.y / canvasView.zoomScale)
         signature.transform(using: CGAffineTransform(translationX: scaledLoc.x - signatureBounds.maxX, y: scaledLoc.y - signatureBounds.maxY))
-
-        // Add the signature drawing to the current canvas drawing.
         setNewDrawingUndoable(canvasView.drawing.appending(signature))
     }
-    
+
+    // MARK: More Menu
+
+    /// Build the pull-down menu attached to the ellipsis bar button.
+    private func makeMoreMenu() -> UIMenu {
+        let signAction = UIAction(title: "Sign Drawing",
+                                  image: UIImage(systemName: "signature")) { [weak self] _ in
+            self?.applySignatureToDrawing()
+        }
+
+        let savePDF = UIAction(title: "PDF",
+                               image: UIImage(systemName: "doc.richtext")) { [weak self] _ in
+            self?.exportCurrentDrawingAsPDF()
+        }
+        let savePNG = UIAction(title: "PNG image",
+                               image: UIImage(systemName: "photo")) { [weak self] _ in
+            self?.exportCurrentDrawingAsPNG()
+        }
+        let savePK = UIAction(title: "PencilKit (.pkdrawing)",
+                              image: UIImage(systemName: "pencil.tip")) { [weak self] _ in
+            self?.exportCurrentDrawingAsPencilKit()
+        }
+        let saveSubmenu = UIMenu(title: "Save to Files / iCloud Drive",
+                                 image: UIImage(systemName: "icloud.and.arrow.up"),
+                                 children: [savePDF, savePNG, savePK])
+
+        let emailAction = UIAction(title: "Send via Email",
+                                   image: UIImage(systemName: "envelope")) { [weak self] _ in
+            self?.emailCurrentDrawing()
+        }
+
+        let shareAction = UIAction(title: "Share…",
+                                   image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+            self?.shareCurrentDrawing()
+        }
+
+        return UIMenu(children: [signAction, saveSubmenu, emailAction, shareAction])
+    }
+
+    // MARK: Export
+
+    private var hasSomethingToExport: Bool {
+        !canvasView.drawing.bounds.isNull
+    }
+
+    private func showEmptyDrawingAlert() {
+        let alert = UIAlertController(
+            title: "Empty Drawing",
+            message: "There is nothing to export yet.",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
+    /// Render the current drawing as PDF data with a small margin around the strokes.
+    private func generatePDFData() -> Data {
+        let drawing = canvasView.drawing
+        let bounds = drawing.bounds.insetBy(dx: -20, dy: -20)
+        let pdfBounds = CGRect(origin: .zero, size: bounds.size)
+
+        let mutableData = NSMutableData()
+        UIGraphicsBeginPDFContextToData(mutableData, pdfBounds, nil)
+        UIGraphicsBeginPDFPage()
+        let image = drawing.image(from: bounds, scale: 2)
+        image.draw(in: pdfBounds)
+        UIGraphicsEndPDFContext()
+        return mutableData as Data
+    }
+
+    private func exportCurrentDrawingAsPDF() {
+        guard hasSomethingToExport else { showEmptyDrawingAlert(); return }
+        presentExportPicker(data: generatePDFData(), fileExtension: "pdf")
+    }
+
+    private func exportCurrentDrawingAsPNG() {
+        guard hasSomethingToExport else { showEmptyDrawingAlert(); return }
+        let drawing = canvasView.drawing
+        let bounds = drawing.bounds.insetBy(dx: -20, dy: -20)
+        let image = drawing.image(from: bounds, scale: UIScreen.main.scale)
+        guard let data = image.pngData() else { return }
+        presentExportPicker(data: data, fileExtension: "png")
+    }
+
+    private func exportCurrentDrawingAsPencilKit() {
+        guard hasSomethingToExport else { showEmptyDrawingAlert(); return }
+        presentExportPicker(data: canvasView.drawing.dataRepresentation(), fileExtension: "pkdrawing")
+    }
+
+    /// Write the data to a temporary file and let the user pick a Files / iCloud Drive destination.
+    private func presentExportPicker(data: Data, fileExtension: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let filename = "Drawing-\(formatter.string(from: Date())).\(fileExtension)"
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+
+        do {
+            try data.write(to: tempURL, options: .atomic)
+        } catch {
+            let alert = UIAlertController(
+                title: "Export Failed",
+                message: error.localizedDescription,
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+            return
+        }
+
+        let picker = UIDocumentPickerViewController(forExporting: [tempURL], asCopy: true)
+        picker.delegate = self
+        picker.shouldShowFileExtensions = true
+        present(picker, animated: true)
+    }
+
+    // MARK: Email
+
+    private func emailCurrentDrawing() {
+        guard hasSomethingToExport else { showEmptyDrawingAlert(); return }
+
+        guard MFMailComposeViewController.canSendMail() else {
+            let alert = UIAlertController(
+                title: "Mail Not Available",
+                message: "There is no email account configured on this device.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+            return
+        }
+
+        let mail = MFMailComposeViewController()
+        mail.mailComposeDelegate = self
+        mail.setSubject("My Drawing")
+        mail.setMessageBody("Here is the drawing I made with PencilKit.", isHTML: false)
+        mail.addAttachmentData(generatePDFData(), mimeType: "application/pdf", fileName: "Drawing.pdf")
+        present(mail, animated: true)
+    }
+
+    func mailComposeController(_ controller: MFMailComposeViewController,
+                               didFinishWith result: MFMailComposeResult,
+                               error: Error?) {
+        controller.dismiss(animated: true)
+    }
+
+    // MARK: Share
+
+    private func shareCurrentDrawing() {
+        guard hasSomethingToExport else { showEmptyDrawingAlert(); return }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let filename = "Drawing-\(formatter.string(from: Date())).pdf"
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+
+        do {
+            try generatePDFData().write(to: tempURL, options: .atomic)
+        } catch {
+            let alert = UIAlertController(
+                title: "Share Failed",
+                message: error.localizedDescription,
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+            return
+        }
+
+        let activity = UIActivityViewController(activityItems: [tempURL], applicationActivities: nil)
+        activity.popoverPresentationController?.barButtonItem = moreBarButtonItem
+        present(activity, animated: true)
+    }
+
+    // MARK: UIDocumentPickerDelegate
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        // The exported file has been copied to the chosen destination — nothing more to do.
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        // User cancelled — leave the temp file; the system cleans the temporary directory.
+    }
+
     // MARK: Navigation
     
     /// Set up the signature view controller.
