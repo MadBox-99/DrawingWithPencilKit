@@ -33,7 +33,7 @@ import UIKit
 import PencilKit
 import MessageUI
 
-class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver, UIScreenshotServiceDelegate, UIDocumentPickerDelegate, MFMailComposeViewControllerDelegate {
+class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver, UIScreenshotServiceDelegate, UIDocumentPickerDelegate, MFMailComposeViewControllerDelegate, UIGestureRecognizerDelegate {
 
     @IBOutlet weak var canvasView: PKCanvasView!
     @IBOutlet var undoBarButtonitem: UIBarButtonItem!
@@ -88,6 +88,13 @@ class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPicke
                                             primaryAction: nil,
                                             menu: makeMoreMenu())
         navigationItem.rightBarButtonItems?.append(moreBarButtonItem)
+
+        // Pinch-in to navigate back to the thumbnail grid (mirrors Photos-app behavior).
+        if !(view.gestureRecognizers?.contains(where: { $0 is UIPinchGestureRecognizer }) ?? false) {
+            let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinchToClose(_:)))
+            pinch.delegate = self
+            view.addGestureRecognizer(pinch)
+        }
         
         // Before iOS 14, add a button to toggle finger drawing.
         if #available(iOS 14.0, *) { } else {
@@ -344,6 +351,21 @@ class DrawingViewController: UIViewController, PKCanvasViewDelegate, PKToolPicke
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         // User cancelled — leave the temp file; the system cleans the temporary directory.
+    }
+
+    // MARK: Pinch to close
+
+    /// Pinch fingers together to pop back to the thumbnail grid.
+    @objc private func handlePinchToClose(_ gesture: UIPinchGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        guard gesture.scale < 0.7 else { return }
+        navigationController?.popViewController(animated: true)
+    }
+
+    /// Allow our pinch to coexist with the canvas's built-in scroll/zoom recognizers.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
     }
 
     // MARK: Navigation

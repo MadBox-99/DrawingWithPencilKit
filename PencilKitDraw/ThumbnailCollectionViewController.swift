@@ -40,6 +40,21 @@ class ThumbnailCollectionViewController: UICollectionViewController, DataModelCo
                                             primaryAction: nil,
                                             menu: makeListMenu())
         rebuildBarButtonsForEditingState()
+
+        // Pinch-out on a thumbnail to open the drawing (Photos-app style).
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinchToOpen(_:)))
+        collectionView.addGestureRecognizer(pinch)
+    }
+
+    /// Spread two fingers apart on a thumbnail to open it.
+    @objc private func handlePinchToOpen(_ gesture: UIPinchGestureRecognizer) {
+        guard !isEditing else { return }
+        guard gesture.state == .ended else { return }
+        guard gesture.scale > 1.3 else { return }
+
+        let location = gesture.location(in: collectionView)
+        guard let indexPath = collectionView.indexPathForItem(at: location) else { return }
+        openDrawing(at: indexPath.item)
     }
 
     /// Inform the data model of the current thumbnail traits.
